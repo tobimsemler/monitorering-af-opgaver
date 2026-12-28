@@ -2,7 +2,7 @@ name: Lead monitor
 
 on:
   schedule:
-    - cron: "*/15 6-19 * * *"
+    - cron: "7,22,37,52 6-19 * * *"
   workflow_dispatch:
     inputs:
       test_email:

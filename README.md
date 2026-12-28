@@ -6,7 +6,8 @@ uden login og er derfor deaktiveret; DSY indsamles ikke.
 
 ## Sådan virker den
 
-GitHub Actions starter hvert 15. minut inden for et bredt UTC-interval. Koden
+GitHub Actions starter hvert 15. minut, på minut 7, 22, 37 og 52, inden for et
+bredt UTC-interval. Koden
 kontrollerer `08:00 <= lokal tid < 21:00` i Europe/Copenhagen, også ved
 sommertid, før der hentes data og under browserens forespørgsler. Manuelle
 kørsler er dry-run som standard; den eksplicitte testmail sender kun en
