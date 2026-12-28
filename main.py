@@ -7,6 +7,7 @@ import math
 import os
 import re
 import smtplib
+import ssl
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -155,17 +156,39 @@ def email_for(lead, assessment, config):
     return msg
 
 
-def send_email(lead, assessment, config):
+class SMTPConfigurationError(Exception):
+    pass
+
+
+def deliver_email(msg):
     required = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TO")
     missing = [key for key in required if not os.environ.get(key)]
     if missing:
-        raise RuntimeError("Missing SMTP settings: " + ", ".join(missing))
-    msg = email_for(lead, assessment, config)
+        raise SMTPConfigurationError("Manglende SMTP-indstillinger: " + ", ".join(missing))
     msg["From"] = os.environ["SMTP_FROM"]
     msg["To"] = os.environ["SMTP_TO"]
-    with smtplib.SMTP_SSL(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "465")), timeout=30) as smtp:
+    port = int(os.environ.get("SMTP_PORT") or "465")
+    if port == 587:
+        connection = smtplib.SMTP(os.environ["SMTP_HOST"], port, timeout=30)
+    else:
+        connection = smtplib.SMTP_SSL(os.environ["SMTP_HOST"], port, timeout=30,
+                                      context=ssl.create_default_context())
+    with connection as smtp:
+        if port == 587:
+            smtp.starttls(context=ssl.create_default_context())
         smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
         smtp.send_message(msg)
+
+
+def send_email(lead, assessment, config):
+    deliver_email(email_for(lead, assessment, config))
+
+
+def send_test_email():
+    msg = EmailMessage()
+    msg["Subject"] = "Testmail fra Bugtens Maler leadmonitor"
+    msg.set_content("Dette er en test af e-mailopsætningen. Der er ikke fundet eller kontaktet en kunde.")
+    deliver_email(msg)
 
 
 def load_seen(path):
@@ -301,8 +324,14 @@ def collect(config):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--test-email", action="store_true")
     args = parser.parse_args()
+    if args.test_email:
+        send_test_email()
+        print("Testmail sendt.")
+        return
     if not in_window():
         print("Uden for tidsvinduet i Europe/Copenhagen; ingen data hentet.")
         return
@@ -318,6 +347,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except SMTPConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
     except Exception as exc:
         # Exceptions from browser and SMTP libraries can include sensitive source data.
         print(f"Overvågning fejlede ({type(exc).__name__}).", file=sys.stderr)

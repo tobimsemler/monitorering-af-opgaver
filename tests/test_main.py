@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -121,6 +122,46 @@ class LeadTests(unittest.TestCase):
         self.assertIn("ca. 0 km i luftlinje", message)
         region = lead(location="Nordsjælland")
         self.assertIn("afstand ukendt", main.email_for(region, main.assess(region, CONFIG), CONFIG).get_content())
+
+    def test_gmail_starttls_and_ssl_are_authenticated_before_sending(self):
+        settings = {"SMTP_HOST": "smtp.example.test", "SMTP_USER": "sender@example.test",
+                    "SMTP_PASSWORD": "fake-password", "SMTP_FROM": "sender@example.test",
+                    "SMTP_TO": "recipient@example.test"}
+        for port in ("587", "465"):
+            with self.subTest(port=port), patch.dict(os.environ, {**settings, "SMTP_PORT": port}, clear=True), \
+                    patch.object(main.smtplib, "SMTP") as plain, \
+                    patch.object(main.smtplib, "SMTP_SSL") as secure:
+                factory = plain if port == "587" else secure
+                smtp = factory.return_value.__enter__.return_value
+                main.send_test_email()
+                if port == "587":
+                    secure.assert_not_called()
+                    self.assertEqual([entry[0] for entry in smtp.method_calls],
+                                     ["starttls", "login", "send_message"])
+                else:
+                    plain.assert_not_called()
+                    self.assertEqual([entry[0] for entry in smtp.method_calls], ["login", "send_message"])
+                smtp.login.assert_called_once_with(settings["SMTP_USER"], settings["SMTP_PASSWORD"])
+                message = smtp.send_message.call_args.args[0]
+                self.assertIn("Testmail", message["Subject"])
+                self.assertEqual(message["To"], settings["SMTP_TO"])
+
+    def test_manual_test_email_does_not_collect_or_change_state(self):
+        with patch("sys.argv", ["main.py", "--test-email"]), \
+                patch.object(main, "send_test_email") as send, \
+                patch.object(main, "collect") as collect, \
+                patch.object(main, "save_seen") as save:
+            main.main()
+        send.assert_called_once_with()
+        collect.assert_not_called()
+        save.assert_not_called()
+
+    def test_missing_password_does_not_open_smtp_connection(self):
+        with patch.dict(os.environ, {"SMTP_HOST": "smtp.example.test"}, clear=True), \
+                patch.object(main.smtplib, "SMTP") as smtp:
+            with self.assertRaisesRegex(main.SMTPConfigurationError, "SMTP_PASSWORD"):
+                main.send_test_email()
+        smtp.assert_not_called()
 
 
 if __name__ == "__main__":

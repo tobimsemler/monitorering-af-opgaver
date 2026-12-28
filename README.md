@@ -9,7 +9,8 @@ uden login og er derfor deaktiveret; DSY indsamles ikke.
 GitHub Actions starter hvert 15. minut inden for et bredt UTC-interval. Koden
 kontrollerer `08:00 <= lokal tid < 21:00` i Europe/Copenhagen, også ved
 sommertid, før der hentes data og under browserens forespørgsler. Manuelle
-kørsler er altid dry-run. Automatisk e-mail er slået fra, indtil variablen
+kørsler er dry-run som standard; den eksplicitte testmail sender kun en
+testbesked og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 `EMAILS_ENABLED` udtrykkeligt sættes til `true`.
 
 Monitoren undersøger højst 30 kort og otte detaljer pr. kørsel. Kun opgaver,
@@ -54,10 +55,16 @@ ikke hashes, sender ikke e-mails og logger kun optællinger, aldrig beskrivelser
 1. Aktivér Actions og kør workflowet manuelt inden for tidsvinduet. Kontrollér
    optællinger og kildeadgang, før e-mail aktiveres. Et nulresultat kan skyldes
    de strenge filtre og validerer ikke i sig selv konkrete leads.
-2. Opret repository secrets `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`,
-   `SMTP_FROM` og `SMTP_TO`; `SMTP_PORT` er valgfri og standard er 465.
-   SMTP-forbindelsen bruger TLS fra start (SMTP_SSL). Gem aldrig værdierne i Git.
-3. Når dry-run er godkendt, sæt repository-variablen `EMAILS_ENABLED` til
+2. Aktivér [totrinsbekræftelse](https://myaccount.google.com/security) på
+   Gmail-kontoen, og opret en [appadgangskode](https://myaccount.google.com/apppasswords).
+   Gem den selv som repository secret `SMTP_PASSWORD` under Settings → Secrets
+   and variables → Actions. Del den ikke i chat eller Git.
+3. Opret også secrets `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM` og
+   `SMTP_TO`. For Gmail bruges `smtp.gmail.com`, `587` og Gmail-adressen for
+   de sidste tre. Port 587 bruger STARTTLS; port 465 bruger SMTP_SSL.
+   Kør workflowet manuelt med `test_email` markeret for at sende én testmail.
+   Testmailen fungerer uden `EMAILS_ENABLED` og ændrer ikke `seen.json`.
+4. Når dry-run og testmail er godkendt, sæt repository-variablen `EMAILS_ENABLED` til
    `true`. Repositoryets Actions-token skal have tilladelse til at skrive til
    standardbranchen, så sendte hashes kan committes. Workflowet kører
    serialiseret og forsøger også at gemme tilstanden efter en fejl.
