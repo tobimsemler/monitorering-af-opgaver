@@ -14,16 +14,27 @@ kørsler er altid dry-run. Automatisk e-mail er slået fra, indtil variablen
 
 Monitoren undersøger højst 30 kort og otte detaljer pr. kørsel. Kun opgaver,
 der udtrykkeligt er åbne, højst 24 timer gamle, matcher malerarbejde og har
-angivet et lille omfang, kvalificerer. Større opgaver fravælges. Som en
+angivet et lille omfang, kvalificerer. Udtrykkeligt store opgaver fravælges;
+der er ingen fast grænse for kvadratmeter. Ord som "lille" og "en væg" er
+kun grove signaler for en enmandsvirksomhed og garanterer ikke, at opgaven
+faktisk er lille. Opgaver med uklart omfang kan blive overset. Som en
 forsigtig geografisk afgrænsning accepteres kun en offentlig stedsangivelse
 `Greve` eller `Greve, 2670`: den eksakte afstand er stadig ukendt. Andre byer
-betragtes som ukendt afstand, ikke som inden for 30 km. Det betyder, at
-relevante opgaver uden for Greve og opgaver med uklart omfang kan blive
-overset. Beløbs- og størrelsesgrænser findes i `config.json`.
+betragtes som ukendt afstand, ikke som inden for 30 km. Det dækker **ikke**
+den ønskede radius: relevante opgaver i nærliggende byer udelades. De
+offentlige kort viser by og detaljesiden kan vise by og postnummer, men ingen
+verificerbar afstand for den enkelte opgave. Siden tilbyder et radiusfilter,
+men viser ikke dets afstandsgrundlag eller præcision; det benyttes ikke som
+bevis for, at en opgave ligger inden for radius. Ingen ekstern geokodning
+anvendes. Uden et godkendt, verificerbart afstandsgrundlag kan dækningen ikke
+udvides forsvarligt.
 
-Scoren er 50 point for en kvalificeret opgave, plus 25 for alder under to timer
-og 25 for højst tre **udtrykkeligt angivne** bud. Ukendt budantal forbliver
-ukendt; kommentarer tælles ikke som bud. Kun identitets- og normaliserede
+Opgaver med mere end tre udtrykkeligt angivne bud fravælges. Ukendt budantal
+forbliver ukendt; kommentarer tælles ikke som bud. Scoren er 45 point for en
+kvalificeret opgave, plus 25 for alder under to timer, 25 for højst tre
+udtrykkeligt angivne bud og 5 for et angivet, fortolkeligt budget. Budgettets
+størrelse påvirker ikke berettigelsen eller scoren, og der er ingen beløbsgrænse.
+Kun identitets- og normaliserede
 indholdshashes for e-mails, der er sendt, gemmes i `seen.json`. Dry-run gemmer
 ikke hashes, sender ikke e-mails og logger kun optællinger, aldrig beskrivelser.
 

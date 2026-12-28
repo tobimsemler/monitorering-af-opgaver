@@ -68,25 +68,18 @@ def local_verified(location):
     return bool(re.fullmatch(r"\s*Greve(?:\s*,\s*2670)?\s*", location, re.I))
 
 
-def is_small(text, limit):
-    if LARGE.search(text):
-        return False
-    areas = re.findall(r"\b(\d+(?:[,.]\d+)?)\s*(?:m²|m2|kvm|kvadratmeter)(?!\w)", text, re.I)
-    if areas:
-        return all(float(area.replace(",", ".")) <= limit for area in areas)
-    return bool(SMALL.search(text))
+def is_small(text):
+    return not LARGE.search(text) and bool(SMALL.search(text))
 
 
 def assess(lead, config):
     text = f"{lead.title} {lead.description}"
     if (lead.status.strip().upper() != "ÅBEN" or not local_verified(lead.location)
             or lead.age_minutes is None or lead.age_minutes > config["max_age_minutes"]
-            or not KEYWORDS.search(text) or not is_small(text, config["max_area_m2"])):
+            or (lead.bids is not None and lead.bids > 3)
+            or not KEYWORDS.search(text) or not is_small(text)):
         return None
-    budget = parse_budget(lead.budget)
-    if budget is not None and budget > config["max_budget_dkk"]:
-        return None
-    score = 50
+    score = 45
     reasons = ["maleropgave i Greve", "lille omfang angivet"]
     if lead.age_minutes < 120:
         score += 25
@@ -94,6 +87,9 @@ def assess(lead, config):
     if lead.bids is not None and lead.bids <= 3:
         score += 25
         reasons.append("højst 3 bud")
+    if parse_budget(lead.budget) is not None:
+        score += 5
+        reasons.append("budget oplyst")
     return score, reasons
 
 
@@ -244,11 +240,13 @@ def collect(config):
                 if not all(detail.get(key) for key in ("status", "title", "description", "location")):
                     raise RuntimeError("Handyhand detail structure unavailable")
                 current = page.locator(f'app-task-card[data-task-id="{item["id"]}"]')
-                bids = None
+                bids = parse_bids(item["bids"])
                 if current.count() == 1:
                     bid_texts = current.locator("span").all_inner_texts()
-                    bids = next((value for value in (parse_bids(text) for text in bid_texts)
-                                 if value is not None), None)
+                    fresh_bids = next((value for value in (parse_bids(text) for text in bid_texts)
+                                       if value is not None), None)
+                    if fresh_bids is not None:
+                        bids = fresh_bids
                 leads.append(Lead("handyhand:" + item["id"], detail["title"], detail["description"],
                                   detail["location"], item["budget"], parse_age(item["age"]),
                                   bids, detail["status"], item["url"]))

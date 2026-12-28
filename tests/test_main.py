@@ -9,7 +9,7 @@ from unittest.mock import patch
 import main
 
 
-CONFIG = {"max_age_minutes": 1440, "max_area_m2": 50, "max_budget_dkk": 10000}
+CONFIG = {"max_age_minutes": 1440}
 
 
 def lead(**changes):
@@ -44,7 +44,8 @@ class LeadTests(unittest.TestCase):
         score, reasons = main.assess(lead(bids=None), CONFIG)
         self.assertEqual(score, 75)
         self.assertNotIn("højst 3 bud", reasons)
-        self.assertEqual(main.assess(lead(bids=4), CONFIG)[0], 75)
+        self.assertIsNone(main.assess(lead(bids=4), CONFIG))
+        self.assertEqual(main.assess(lead(bids=3), CONFIG)[0], 100)
 
     def test_age_status_and_unknown_distance_fail_closed(self):
         self.assertEqual(main.parse_age("2 timer siden"), 120)
@@ -59,12 +60,13 @@ class LeadTests(unittest.TestCase):
 
     def test_scope_and_area(self):
         self.assertEqual(main.assess(lead(), CONFIG)[0], 100)
-        for changes in ({"description": "En væg på 105 m²."},
+        for changes in ({"title": "Maling", "description": "Opgave på 15 m²"},
                         {"title": "Maling", "description": "Opgave med ukendt omfang"},
-                        {"title": "Maling af hele huset"},
-                        {"budget": "12.000 kr."}):
+                        {"title": "Maling af hele huset"}):
             self.assertIsNone(main.assess(lead(**changes), CONFIG))
-        self.assertTrue(main.is_small("Væg på 40 m²", 50))
+        self.assertEqual(main.assess(lead(budget="12.000 kr."), CONFIG)[0], 100)
+        self.assertEqual(main.assess(lead(budget="Ukendt"), CONFIG)[0], 95)
+        self.assertIsNotNone(main.assess(lead(description="En lille væg på 51 m²."), CONFIG))
 
     def test_dedupe_across_sources_and_dry_run_never_sends_or_saves(self):
         duplicate = lead(source_id="facebook:123", location="Greve",

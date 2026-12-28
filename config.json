@@ -1,7 +1,5 @@
 {
   "max_cards": 30,
   "max_details": 8,
-  "max_age_minutes": 1440,
-  "max_area_m2": 50,
-  "max_budget_dkk": 10000
+  "max_age_minutes": 1440
 }
