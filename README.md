@@ -6,12 +6,13 @@ uden login og er derfor deaktiveret; DSY indsamles ikke.
 
 ## Sådan virker den
 
-GitHub Actions starter hvert 15. minut, på minut 7, 22, 37 og 52, inden for et
-bredt UTC-interval. Koden
+En ekstern cron-job.org-tidsplan skal starte GitHub Actions hvert 15. minut
+i tidszonen Europe/Copenhagen. Der er ingen indbygget GitHub-tidsplan. Koden
 kontrollerer `08:00 <= lokal tid < 21:00` i Europe/Copenhagen, også ved
 sommertid, før der hentes data og under browserens forespørgsler. Manuelle
-kørsler er dry-run som standard; den eksplicitte testmail sender kun en
-testbesked og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
+kørsler bruger `dry-run` som standard. `live` følger samme regler for afsendelse
+og `seen.json` som en automatisk kørsel; `test-email` sender kun en testbesked
+og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 `EMAILS_ENABLED` udtrykkeligt sættes til `true`.
 
 Monitoren undersøger højst 30 kort og åbner højst otte detaljer efter
@@ -66,12 +67,36 @@ og egnethed for undersøgte detaljer, men aldrig titler eller beskrivelser.
 3. Opret også secrets `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM` og
    `SMTP_TO`. For Gmail bruges `smtp.gmail.com`, `587` og Gmail-adressen for
    de sidste tre. Port 587 bruger STARTTLS; port 465 bruger SMTP_SSL.
-   Kør workflowet manuelt med `test_email` markeret for at sende én testmail.
+   Kør workflowet manuelt med `mode=test-email` for at sende én testmail.
    Testmailen fungerer uden `EMAILS_ENABLED` og ændrer ikke `seen.json`.
 4. Når dry-run og testmail er godkendt, sæt repository-variablen `EMAILS_ENABLED` til
    `true`. Repositoryets Actions-token skal have tilladelse til at skrive til
-   standardbranchen, så sendte hashes kan committes. Workflowet kører
-   serialiseret og forsøger også at gemme tilstanden efter en fejl.
+   standardbranchen, så sendte hashes kan committes. `live` er kun tilladt på
+   `main`. Workflowet opdaterer først til nyeste `main`, kører serialiseret og
+   forsøger også at gemme tilstanden efter en fejl. GitHub kan erstatte en
+   ventende kørsel med en nyere; serialisering er ikke en garanteret kø.
+
+### Ekstern tidsplan på cron-job.org
+
+1. Opret selv en fine-grained GitHub personal access token med adgang kun til
+   dette repository og repository-tilladelsen **Actions: Read and write**.
+   Tokenen giver cron-job.org mulighed for at starte workflows; betragt den som
+   en adgangskode, vælg udløbsdato, og forny den før udløb. Del den ikke i chat,
+   Git, URL eller logs.
+2. Opret et job på [cron-job.org](https://console.cron-job.org/) med tidszone
+   `Europe/Copenhagen`, timerne 08–20 og minutterne 7, 22, 37 og 52 alle dage.
+   Det giver 52 kald dagligt, inklusive sommertid.
+3. I jobbets avancerede HTTP-indstillinger vælges `POST` til
+   `https://api.github.com/repos/tobimsemler/opgave-monitorering/actions/workflows/monitor.yml/dispatches`.
+   Tilføj headers `Accept: application/vnd.github+json`,
+   `Content-Type: application/json` og `Authorization: Bearer <TOKEN>`,
+   hvor `<TOKEN>` erstattes direkte i cron-job.org med tokenen. Body er
+   `{"ref":"main","inputs":{"mode":"live"}}`.
+4. Aktivér fejlbeskeder i cron-job.org og kontrollér efter første kald både
+   jobhistorikken dér og selve Actions-kørslen. Et vellykket API-kald betyder
+   kun, at GitHub accepterede udløsningen, ikke at monitoren lykkedes.
+   Cron-job.org modtager og opbevarer tokenen som en tredjepart; tilbagekald den
+   hos GitHub ved mistanke om kompromittering.
 
 SMTP-afsendelse og Git-push er ikke en atomisk transaktion: ved et nedbrud
 efter afsendelse eller en afvist push kan en besked blive sendt igen. En

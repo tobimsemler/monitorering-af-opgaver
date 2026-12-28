@@ -111,6 +111,32 @@ class LeadTests(unittest.TestCase):
             self.assertTrue(all(main.HASH_RE.fullmatch(value) for value in data))
             self.assertEqual(main.process([lead()], CONFIG, main.load_seen(path), True, path)["duplicates"], 1)
 
+    def test_dispatch_live_respects_email_flag_and_explicit_dry_run(self):
+        counts = {"examined": 0, "eligible": 0, "duplicates": 0, "sent": 0}
+        for enabled, arguments, dry_run in (
+            ("true", [], False), ("false", [], True), ("true", ["--dry-run"], True)
+        ):
+            with self.subTest(enabled=enabled, arguments=arguments), \
+                    patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch",
+                                            "EMAILS_ENABLED": enabled}), \
+                    patch("sys.argv", ["main.py", *arguments]), \
+                    patch.object(main, "in_window", return_value=True), \
+                    patch.object(main, "load_seen", return_value=set()), \
+                    patch.object(main, "collect", return_value=[]), \
+                    patch.object(main, "process", return_value=counts) as process:
+                main.main()
+                self.assertEqual(process.call_args.args[3], dry_run)
+
+    def test_successful_send_is_saved_before_later_failure(self):
+        other = lead(source_id="handyhand:2", title="Maling af et loft")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seen.json"
+            path.write_text("[]", encoding="utf-8")
+            with patch.object(main, "send_email", side_effect=[None, RuntimeError("failed")]):
+                with self.assertRaises(RuntimeError):
+                    main.process([lead(), other], CONFIG, set(), False, path)
+            self.assertEqual(main.load_seen(path), main.fingerprints(lead()))
+
     def test_email_fields_and_contact_redaction(self):
         item = lead(description="Kontakt 12 34 56 78 eller navn@example.dk. Lille væg.")
         message = main.email_for(item, main.assess(item, CONFIG), CONFIG).get_content()
