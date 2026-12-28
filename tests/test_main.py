@@ -9,7 +9,7 @@ from unittest.mock import patch
 import main
 
 
-CONFIG = {"max_age_minutes": 1440}
+CONFIG = json.loads((main.ROOT / "config.json").read_text(encoding="utf-8"))
 
 
 def lead(**changes):
@@ -44,7 +44,8 @@ class LeadTests(unittest.TestCase):
         score, reasons = main.assess(lead(bids=None), CONFIG)
         self.assertEqual(score, 75)
         self.assertNotIn("højst 3 bud", reasons)
-        self.assertIsNone(main.assess(lead(bids=4), CONFIG))
+        self.assertEqual(main.assess(lead(bids=4), CONFIG)[0], 75)
+        self.assertIn("mere end 3 bud", main.assess(lead(bids=4), CONFIG)[1])
         self.assertEqual(main.assess(lead(bids=3), CONFIG)[0], 100)
 
     def test_age_status_and_unknown_distance_fail_closed(self):
@@ -52,11 +53,26 @@ class LeadTests(unittest.TestCase):
         self.assertIsNone(main.parse_age("for nylig"))
         for changes in ({"age_minutes": None}, {"age_minutes": 1441},
                         {"status": "LUKKET"}, {"status": "AFSAT"},
-                        {"status": ""}, {"location": "København, 2100"},
-                        {"location": "Greve, 9999"}):
+                        {"status": ""}, {"location": "Ukendt by"}):
             with self.subTest(changes=changes):
                 self.assertIsNone(main.assess(lead(**changes), CONFIG))
         self.assertEqual(main.assess(lead(age_minutes=120), CONFIG)[0], 75)
+
+    def test_approximate_places_and_region(self):
+        for place in ("Greve", "Køge, 4600", "Bjæverskov", "Ringsted", "København, 2100",
+                      "Hillerød", "Gilleleje", "Nordsjælland"):
+            with self.subTest(place=place):
+                self.assertIsNotNone(main.assess(lead(location=place), CONFIG))
+        self.assertGreater(main.location_estimate("Gilleleje", CONFIG)[0], CONFIG["max_distance_km"])
+        self.assertEqual(main.location_estimate("Nordsjælland", CONFIG), (None, True))
+        self.assertIsNone(main.location_estimate("Ikke et kendt sted", CONFIG))
+        config = {**CONFIG, "places": {**CONFIG["places"], "teststed": [56.2, 12.3]}}
+        self.assertGreater(main.location_estimate("teststed", config)[0], 50)
+        self.assertIsNone(main.assess(lead(location="teststed"), config))
+        self.assertLess(main.location_estimate("Ringsted", CONFIG)[0], 50)
+        self.assertIsNotNone(main.assess(lead(location="Greve, 9999"), CONFIG))
+        self.assertIsNotNone(main.assess(lead(location="Gilleleje", bids=8, budget="200 kr."), CONFIG))
+        self.assertIsNotNone(main.assess(lead(location="Ringsted", budget="Ukendt"), CONFIG))
 
     def test_scope_and_area(self):
         self.assertEqual(main.assess(lead(), CONFIG)[0], 100)
@@ -96,12 +112,15 @@ class LeadTests(unittest.TestCase):
 
     def test_email_fields_and_contact_redaction(self):
         item = lead(description="Kontakt 12 34 56 78 eller navn@example.dk. Lille væg.")
-        message = main.email_for(item, main.assess(item, CONFIG)).get_content()
+        message = main.email_for(item, main.assess(item, CONFIG), CONFIG).get_content()
         for field in ("Titel:", "Beskrivelse:", "Sted:", "Budget:", "Alder:", "Bud:",
                       "Score: 100/100", "Link:"):
             self.assertIn(field, message)
         self.assertNotIn("12 34 56 78", message)
         self.assertNotIn("navn@example.dk", message)
+        self.assertIn("ca. 0 km i luftlinje", message)
+        region = lead(location="Nordsjælland")
+        self.assertIn("afstand ukendt", main.email_for(region, main.assess(region, CONFIG), CONFIG).get_content())
 
 
 if __name__ == "__main__":

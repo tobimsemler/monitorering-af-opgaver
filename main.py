@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import smtplib
@@ -63,9 +64,28 @@ def parse_budget(text):
     return int(re.sub(r"\D", "", match.group(1))) if match else None
 
 
-def local_verified(location):
-    # Only the city of Greve is currently verified to lie within the requested radius.
-    return bool(re.fullmatch(r"\s*Greve(?:\s*,\s*2670)?\s*", location, re.I))
+def locality(location):
+    match = re.fullmatch(r"\s*([^,\d]+?)(?:\s*,\s*\d{4})?\s*", location)
+    return " ".join(match.group(1).casefold().split()) if match else None
+
+
+def location_estimate(location, config):
+    name = locality(location)
+    if name == "nordsjælland":
+        return None, True
+    point = config["places"].get(name)
+    if point is None:
+        return None
+    lat1, lon1 = map(math.radians, config["origin"])
+    lat2, lon2 = map(math.radians, point)
+    a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    distance = 6371 * 2 * math.atan2(math.sqrt(a), math.sqrt(max(0, 1 - a)))
+    return distance, name in config["north_zealand"]
+
+
+def in_area(location, config):
+    estimate = location_estimate(location, config)
+    return estimate is not None and (estimate[1] or estimate[0] <= config["max_distance_km"])
 
 
 def is_small(text):
@@ -74,19 +94,22 @@ def is_small(text):
 
 def assess(lead, config):
     text = f"{lead.title} {lead.description}"
-    if (lead.status.strip().upper() != "ÅBEN" or not local_verified(lead.location)
+    if (lead.status.strip().upper() != "ÅBEN" or not in_area(lead.location, config)
             or lead.age_minutes is None or lead.age_minutes > config["max_age_minutes"]
-            or (lead.bids is not None and lead.bids > 3)
             or not KEYWORDS.search(text) or not is_small(text)):
         return None
     score = 45
-    reasons = ["maleropgave i Greve", "lille omfang angivet"]
+    reasons = ["maleropgave i søgeområdet", "lille omfang angivet"]
     if lead.age_minutes < 120:
         score += 25
         reasons.append("under 2 timer gammel")
     if lead.bids is not None and lead.bids <= 3:
         score += 25
         reasons.append("højst 3 bud")
+    elif lead.bids is None:
+        reasons.append("antal bud ukendt")
+    else:
+        reasons.append("mere end 3 bud")
     if parse_budget(lead.budget) is not None:
         score += 5
         reasons.append("budget oplyst")
@@ -100,7 +123,7 @@ def normalize(text):
 
 def fingerprints(lead):
     source = f"source:{normalize(lead.source_id)}"
-    location = "greve" if local_verified(lead.location) else normalize(lead.location)
+    location = locality(lead.location) or normalize(lead.location)
     content = f"content:{normalize(lead.title)}|{location}|{normalize(lead.description)}"
     return {hashlib.sha256(value.encode("utf-8")).hexdigest() for value in (source, content)}
 
@@ -110,14 +133,19 @@ def redact(text):
     return re.sub(r"(?<!\w)(?:\+45[\s.-]*)?(?:\d[\s.-]*){8}(?!\w)", "[telefon fjernet]", text)
 
 
-def email_for(lead, assessment):
+def email_for(lead, assessment, config):
     score, reasons = assessment
+    estimate = location_estimate(lead.location, config)
+    if estimate is None or estimate[0] is None:
+        distance = "afstand ukendt"
+    else:
+        distance = f"ca. {round(estimate[0])} km i luftlinje mellem stedernes referencepunkter"
     msg = EmailMessage()
     msg["Subject"] = f"Nyt malerlead: {redact(lead.title)[:120]}"
     msg.set_content(
         f"Titel: {redact(lead.title)}\n"
         f"Beskrivelse: {redact(lead.description)[:600] or 'Ukendt'}\n"
-        f"Sted: {redact(lead.location)} (afstand i km ukendt)\n"
+        f"Sted: {redact(lead.location)} ({distance}; ikke køreafstand)\n"
         f"Budget: {lead.budget or 'Ukendt'}\n"
         f"Alder: {lead.age_minutes} minutter\n"
         f"Bud: {lead.bids if lead.bids is not None else 'Ukendt'}\n"
@@ -127,12 +155,12 @@ def email_for(lead, assessment):
     return msg
 
 
-def send_email(lead, assessment):
+def send_email(lead, assessment, config):
     required = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TO")
     missing = [key for key in required if not os.environ.get(key)]
     if missing:
         raise RuntimeError("Missing SMTP settings: " + ", ".join(missing))
-    msg = email_for(lead, assessment)
+    msg = email_for(lead, assessment, config)
     msg["From"] = os.environ["SMTP_FROM"]
     msg["To"] = os.environ["SMTP_TO"]
     with smtplib.SMTP_SSL(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "465")), timeout=30) as smtp:
@@ -166,7 +194,7 @@ def process(leads, config, seen, dry_run, state_path):
             continue
         counts["eligible"] += 1
         if not dry_run:
-            send_email(lead, result)
+            send_email(lead, result, config)
             seen.update(ids)
             save_seen(state_path, seen)
             counts["sent"] += 1
@@ -194,6 +222,22 @@ def collect(config):
                 return []
             page.goto(LISTING, wait_until="domcontentloaded", timeout=45000)
             page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
+            decline = page.locator("#CybotCookiebotDialogBodyButtonDecline")
+            if decline.is_visible():
+                decline.click()
+            page.locator('button[data-section="location"]').click()
+            page.get_by_placeholder("Søg efter en by").fill("Greve")
+            page.get_by_role("button", name="Greve, Danmark", exact=True).click(timeout=15000)
+            slider = page.get_by_role("slider", name="Afstand")
+            if slider.get_attribute("aria-valuetext") != "50 km":
+                raise RuntimeError("Unexpected Handyhand distance filter")
+            slider.press("ArrowRight")
+            if slider.get_attribute("aria-valuetext") != "75 km":
+                raise RuntimeError("Unexpected Handyhand distance filter")
+            page.get_by_role("button", name=re.compile(r"^Vis .* opgaver$")).click()
+            page.locator('button[data-section="location"]').filter(has_text="75 km fra Greve").wait_for()
+            page.wait_for_load_state("networkidle", timeout=30000)
+            page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
             cards = page.locator("app-task-card")
             count = min(cards.count(), config["max_cards"])
             if not count:
@@ -217,7 +261,7 @@ def collect(config):
                         or not item["title"] or not item["location"] or not item["age"]):
                     raise RuntimeError("Unexpected Handyhand card structure")
                 age = parse_age(item["age"])
-                if (item["title"] and item["location"] and local_verified(item["location"])
+                if (item["title"] and item["location"] and in_area(item["location"], config)
                         and KEYWORDS.search(item["title"]) and age is not None
                         and age <= config["max_age_minutes"]):
                     candidates.append(item)

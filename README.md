@@ -17,20 +17,31 @@ der udtrykkeligt er åbne, højst 24 timer gamle, matcher malerarbejde og har
 angivet et lille omfang, kvalificerer. Udtrykkeligt store opgaver fravælges;
 der er ingen fast grænse for kvadratmeter. Ord som "lille" og "en væg" er
 kun grove signaler for en enmandsvirksomhed og garanterer ikke, at opgaven
-faktisk er lille. Opgaver med uklart omfang kan blive overset. Som en
-forsigtig geografisk afgrænsning accepteres kun en offentlig stedsangivelse
-`Greve` eller `Greve, 2670`: den eksakte afstand er stadig ukendt. Andre byer
-betragtes som ukendt afstand, ikke som inden for 30 km. Det dækker **ikke**
-den ønskede radius: relevante opgaver i nærliggende byer udelades. De
-offentlige kort viser by og detaljesiden kan vise by og postnummer, men ingen
-verificerbar afstand for den enkelte opgave. Siden tilbyder et radiusfilter,
-men viser ikke dets afstandsgrundlag eller præcision; det benyttes ikke som
-bevis for, at en opgave ligger inden for radius. Ingen ekstern geokodning
-anvendes. Uden et godkendt, verificerbart afstandsgrundlag kan dækningen ikke
-udvides forsvarligt.
+faktisk er lille. Opgaver med uklart omfang kan blive overset.
 
-Opgaver med mere end tre udtrykkeligt angivne bud fravælges. Ukendt budantal
-forbliver ukendt; kommentarer tælles ikke som bud. Scoren er 45 point for en
+Monitoren bruger Handyhands offentlige filter på 75 km fra Greve som et bredt
+første søgefelt, ikke som bevis for en bestemt afstand. Derefter beregnes en
+omtrentlig **luftlinje mellem stedernes referencepunkter** med haversineformlen;
+det er ikke en adresseafstand eller køreafstand. Kendte byer inden for ca.
+50 km og de angivne nordsjællandske byer accepteres. Nordsjælland er eksplicit
+medtaget, også hvor et bypunkt ligger mere end 50 km væk; den brede angivelse
+`Nordsjælland` accepteres uden et opdigtet kilometertal. Køge, Bjæverskov og
+Ringsted indgår også. Afstanden og dens usikkerhed vises i e-mailen.
+
+De statiske stednavne og referencepunkter findes i `config.json` og dækker
+ikke alle lokaliteter: ukendte eller uafklarede steder udelades, selv om de
+kan ligge i området. Byen bruges også når opgaven har postnummer; postnummeret
+bruges ikke som præcis adresse. Punkterne bygger på
+[GeoNames' postnummeroversigt for Region Sjælland](https://www.geonames.org/postal-codes/DK/20/region-sjaelland.html),
+[Region Hovedstaden](https://www.geonames.org/postal-codes/DK/17/region-hovedstaden.html?page=3)
+og [København](https://www.geonames.org/2618425/copenhagen.html)
+© GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Der foretages ingen ekstern geokodning under kørslen. Den offentlige kildes
+søgefilter, de første 30 kort og grænsen på otte detaljer kan også medføre
+oversete opgaver; filterets egen afstandsberegning er ikke dokumenteret.
+
+Opgaver med mere end tre bud er tilladt. Ukendt budantal forbliver ukendt;
+kommentarer tælles ikke som bud. Scoren er 45 point for en
 kvalificeret opgave, plus 25 for alder under to timer, 25 for højst tre
 udtrykkeligt angivne bud og 5 for et angivet, fortolkeligt budget. Budgettets
 størrelse påvirker ikke berettigelsen eller scoren, og der er ingen beløbsgrænse.
