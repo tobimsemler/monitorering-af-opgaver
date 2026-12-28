@@ -21,7 +21,11 @@ ROOT = Path(__file__).resolve().parent
 LISTING = "https://handyhand.dk/platform/opgaver"
 ZONE = ZoneInfo("Europe/Copenhagen")
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
-KEYWORDS = re.compile(r"\b(mal(?:ing|er|es|e)|spart(?:el|le|ling)|tapet(?:sering|sere)?|filt|væv)\b", re.I)
+KEYWORDS = re.compile(
+    r"\b(?:mal(?:ing(?:en)?|er(?:arbejde|opgave)?|es|e)|(?:fuld)?spart(?:el|le|ling)|"
+    r"tapet(?:et|sering|sere)?|filt(?:en|ning)?|væv(?:et)?)\b", re.I
+)
+SURFACES = re.compile(r"\b(?:vægge?(?:ne|n)?|loft(?:et|er|erne)?)\b", re.I)
 LARGE = re.compile(r"\b(hele (?:huset|ejendommen|lejligheden)|totalrenovering|facade|nybyggeri|større projekt)\b", re.I)
 SMALL = re.compile(r"\b(lille|mindre|enkelt(?:e)?|en væg|et rum|ét rum|et loft|en dør|en karm)\b", re.I)
 
@@ -208,11 +212,13 @@ def save_seen(path, seen):
     temp.replace(path)
 
 
-def process(leads, config, seen, dry_run, state_path):
+def process(leads, config, seen, dry_run, state_path, *, report_ids=False):
     counts = {"examined": 0, "eligible": 0, "duplicates": 0, "sent": 0}
     for lead in leads:
         counts["examined"] += 1
         result = assess(lead, config)
+        if report_ids:
+            print(f"Dry-run opgave {lead.source_id}: {'egnet' if result is not None else 'ikke egnet'}.")
         if result is None:
             continue
         ids = fingerprints(lead)
@@ -231,8 +237,43 @@ def process(leads, config, seen, dry_run, state_path):
     return counts
 
 
+def apply_distance_filter(page):
+    timeout = 8000
+    decline = page.locator("#CybotCookiebotDialogBodyButtonDecline")
+    if decline.is_visible():
+        decline.click(timeout=timeout)
+    control = page.locator('button[data-section="location"]')
+    control.click(timeout=timeout)
+    page.get_by_placeholder("Søg efter en by").fill("Greve", timeout=timeout)
+    page.get_by_role("button", name="Greve, Danmark", exact=True).click(timeout=timeout)
+    slider = page.get_by_role("slider", name="Afstand")
+    if slider.get_attribute("aria-valuetext", timeout=timeout) != "50 km":
+        raise CollectionError("Unexpected Handyhand distance filter")
+    slider.press("ArrowRight", timeout=timeout)
+    if slider.get_attribute("aria-valuetext", timeout=timeout) != "75 km":
+        raise CollectionError("Unexpected Handyhand distance filter")
+    page.evaluate("""() => {
+        const list = document.querySelector('app-task-list');
+        if (!list) throw new Error('Task list unavailable');
+        window.__leadMonitorListUpdated = false;
+        window.__leadMonitorObserver = new MutationObserver(records => {
+            if (records.some(record => record.target instanceof Element
+                && record.target.classList.contains('task_list')
+                && [...record.addedNodes].some(node => node instanceof Element
+                    && node.matches('app-task-card')))) {
+                window.__leadMonitorListUpdated = true;
+            }
+        });
+        window.__leadMonitorObserver.observe(list, {childList: true, subtree: true});
+    }""")
+    page.get_by_role("button", name=re.compile(r"^Vis(?:\s+[\d.,+]+)?\s+opgaver?$")).click(timeout=timeout)
+    control.filter(has_text="75 km fra Greve").wait_for(timeout=timeout)
+    page.wait_for_function("() => window.__leadMonitorListUpdated === true", timeout=timeout)
+    page.evaluate("() => window.__leadMonitorObserver.disconnect()")
+
+
 def collect(config):
-    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     def gate(route):
         if in_window():
@@ -240,50 +281,30 @@ def collect(config):
         else:
             route.abort()
 
+    def open_listing(browser):
+        page = browser.new_page()
+        page.route("**/*", gate)
+        page.goto(LISTING, wait_until="domcontentloaded", timeout=45000)
+        page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
+        return page
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         stage = "åbning af opgavelisten"
         try:
-            page = browser.new_page()
-            page.route("**/*", gate)
             if not in_window():
                 return []
-            page.goto(LISTING, wait_until="domcontentloaded", timeout=45000)
-            page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
-            stage = "valg af Greve i afstandsfilteret"
-            decline = page.locator("#CybotCookiebotDialogBodyButtonDecline")
-            if decline.is_visible():
-                decline.click()
-            page.locator('button[data-section="location"]').click()
-            page.get_by_placeholder("Søg efter en by").fill("Greve")
-            page.get_by_role("button", name="Greve, Danmark", exact=True).click(timeout=15000)
-            slider = page.get_by_role("slider", name="Afstand")
-            if slider.get_attribute("aria-valuetext") != "50 km":
-                raise RuntimeError("Unexpected Handyhand distance filter")
-            slider.press("ArrowRight")
-            if slider.get_attribute("aria-valuetext") != "75 km":
-                raise RuntimeError("Unexpected Handyhand distance filter")
-            page.evaluate("""() => {
-                const list = document.querySelector('app-task-list');
-                if (!list) throw new Error('Task list unavailable');
-                window.__leadMonitorListUpdated = false;
-                window.__leadMonitorObserver = new MutationObserver(records => {
-                    if (records.some(record => record.target instanceof Element
-                        && record.target.classList.contains('task_list')
-                        && [...record.addedNodes].some(node => node instanceof Element
-                            && node.matches('app-task-card')))) {
-                        window.__leadMonitorListUpdated = true;
-                    }
-                });
-                window.__leadMonitorObserver.observe(list, {childList: true, subtree: true});
-            }""")
-            stage = "anvendelse af afstandsfilteret"
-            page.get_by_role("button", name=re.compile(r"^Vis .* opgaver$")).click()
-            page.locator('button[data-section="location"]').filter(has_text="75 km fra Greve").wait_for()
-            stage = "indlæsning af filtrerede opgaver"
-            page.wait_for_function("() => window.__leadMonitorListUpdated === true", timeout=30000)
-            page.evaluate("() => window.__leadMonitorObserver.disconnect()")
-            page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
+            page = open_listing(browser)
+            try:
+                apply_distance_filter(page)
+            except (PlaywrightError, CollectionError):
+                print("Handyhands afstandsfilter kunne ikke anvendes; bruger den offentlige standardliste.",
+                      file=sys.stderr)
+                page.close()
+                if not in_window():
+                    return []
+                stage = "åbning af den offentlige standardliste"
+                page = open_listing(browser)
             cards = page.locator("app-task-card")
             count = min(cards.count(), config["max_cards"])
             if not count:
@@ -307,11 +328,12 @@ def collect(config):
                         or not item["title"] or not item["location"] or not item["age"]):
                     raise RuntimeError("Unexpected Handyhand card structure")
                 age = parse_age(item["age"])
-                if (item["title"] and item["location"] and in_area(item["location"], config)
-                        and KEYWORDS.search(item["title"]) and age is not None
+                if (in_area(item["location"], config)
+                        and (KEYWORDS.search(item["title"]) or SURFACES.search(item["title"])) and age is not None
                         and age <= config["max_age_minutes"]):
                     candidates.append(item)
-            candidates.sort(key=lambda item: int(item["id"]), reverse=True)
+            candidates.sort(key=lambda item: (bool(KEYWORDS.search(item["title"])), int(item["id"])),
+                            reverse=True)
             leads = []
             for item in candidates[:config["max_details"]]:
                 if not in_window():
@@ -365,7 +387,7 @@ def main():
     seen_path = ROOT / "seen.json"
     seen = load_seen(seen_path)
     dry_run = args.dry_run or os.environ.get("EMAILS_ENABLED", "").lower() != "true"
-    counts = process(collect(config), config, seen, dry_run, seen_path)
+    counts = process(collect(config), config, seen, dry_run, seen_path, report_ids=args.dry_run)
     print(f"Dry-run: {dry_run}; detaljer undersøgt: {counts['examined']}; "
           f"egnede: {counts['eligible']}; dubletter: {counts['duplicates']}; sendt: {counts['sent']}.")
 

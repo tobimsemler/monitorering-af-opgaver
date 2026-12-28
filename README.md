@@ -14,7 +14,8 @@ kørsler er dry-run som standard; den eksplicitte testmail sender kun en
 testbesked og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 `EMAILS_ENABLED` udtrykkeligt sættes til `true`.
 
-Monitoren undersøger højst 30 kort og otte detaljer pr. kørsel. Kun opgaver,
+Monitoren undersøger højst 30 kort og åbner højst otte detaljer efter
+filtrering på titelrelevans, sted og alder. Kun opgaver,
 der udtrykkeligt er åbne, højst 24 timer gamle, matcher malerarbejde og har
 angivet et lille omfang, kvalificerer. Udtrykkeligt store opgaver fravælges;
 der er ingen fast grænse for kvadratmeter. Ord som "lille" og "en væg" er
@@ -22,8 +23,9 @@ kun grove signaler for en enmandsvirksomhed og garanterer ikke, at opgaven
 faktisk er lille. Opgaver med uklart omfang kan blive overset.
 
 Monitoren bruger Handyhands offentlige filter på 75 km fra Greve som et bredt
-første søgefelt, ikke som bevis for en bestemt afstand. Derefter beregnes en
-omtrentlig **luftlinje mellem stedernes referencepunkter** med haversineformlen;
+første søgefelt, ikke som bevis for en bestemt afstand. Hvis filteret ikke kan
+anvendes, bruges Handyhands offentlige standardliste i stedet. I begge
+tilfælde beregnes en omtrentlig **luftlinje mellem stedernes referencepunkter**;
 det er ikke en adresseafstand eller køreafstand. Kendte byer inden for ca.
 50 km og de angivne nordsjællandske byer accepteres. Nordsjælland er eksplicit
 medtaget, også hvor et bypunkt ligger mere end 50 km væk; den brede angivelse
@@ -49,7 +51,8 @@ udtrykkeligt angivne bud og 5 for et angivet, fortolkeligt budget. Budgettets
 størrelse påvirker ikke berettigelsen eller scoren, og der er ingen beløbsgrænse.
 Kun identitets- og normaliserede
 indholdshashes for e-mails, der er sendt, gemmes i `seen.json`. Dry-run gemmer
-ikke hashes, sender ikke e-mails og logger kun optællinger, aldrig beskrivelser.
+ikke hashes og sender ikke e-mails. En eksplicit dry-run logger også opgave-ID
+og egnethed for undersøgte detaljer, men aldrig titler eller beskrivelser.
 
 ## Opsætning og kontrol
 

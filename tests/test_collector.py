@@ -92,7 +92,11 @@ class CollectorTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
-    def check_pages(self, listing_bids, detail_bids, expected_bids, eligible, location, pending_url=None):
+    def test_filter_failure_still_opens_relevant_tenth_card(self):
+        self.check_pages("6 bud", "6 bud", 6, True, "København", filter_fails=True)
+
+    def check_pages(self, listing_bids, detail_bids, expected_bids, eligible, location, pending_url=None,
+                    filter_fails=False):
         requests = []
         with sync_playwright() as playwright:
             real_browser = playwright.chromium.launch(headless=True)
@@ -109,10 +113,16 @@ class CollectorTests(unittest.TestCase):
                     path = urlparse(route.request.url).path
                     requests.append(path)
                     pending = f"fetch('{pending_url}').catch(() => {{}});" if pending_url else ""
+                    filter_ui = FILTER.replace("__PENDING_REQUEST__", pending)
+                    card = CARD.format(bids=listing_bids, location=location)
+                    if filter_fails:
+                        filter_ui = filter_ui.replace('id="apply"', 'id="apply" disabled')
+                        card = "".join(card.replace("101", str(i)).replace("Maling af en væg", "Flytning")
+                                       for i in range(102, 111)) + card.replace("Maling af en væg", "Spartling")
                     route.fulfill(status=200, content_type="text/html; charset=utf-8",
-                                  body=(FILTER.replace("__PENDING_REQUEST__", pending) +
+                                  body=(filter_ui +
                                         '<app-task-list><div class="task_list">' +
-                                        CARD.format(bids=listing_bids, location=location) +
+                                        card +
                                         '</div></app-task-list>'
                                         if path == "/platform/opgaver"
                                         else DETAIL.format(location=location) +
@@ -149,7 +159,9 @@ class CollectorTests(unittest.TestCase):
                     patch.object(main, "in_window", return_value=True), \
                     patch.object(main, "LISTING", listing):
                 leads = main.collect(CONFIG)
-            self.assertEqual(requests, ["/platform/opgaver", "/platform/opgaver/syntetisk/101"])
+            self.assertEqual(requests.count("/platform/opgaver"), 2 if filter_fails else 1)
+            self.assertEqual([path for path in requests if path != "/platform/opgaver"],
+                             ["/platform/opgaver/syntetisk/101"])
             self.assertEqual(len(leads), 1)
             self.assertEqual(leads[0].bids, expected_bids)
             self.assertEqual(leads[0].description, "Lille væg på 8 m².\nTo lag maling.")
