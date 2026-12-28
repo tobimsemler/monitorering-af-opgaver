@@ -328,6 +328,7 @@ def facebook_items(page, limit):
 def collect_facebook(config):
     from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
+    stage = "start"
     try:
         if not in_window():
             return []
@@ -336,11 +337,14 @@ def collect_facebook(config):
             try:
                 page = browser.new_page()
                 page.route("**/*", lambda route: route.continue_() if in_window() else route.abort())
+                stage = "åbning af siden"
                 page.goto(config["facebook_group_url"], wait_until="domcontentloaded", timeout=20000)
                 close = page.get_by_role("button", name=re.compile(r"^(?:Luk|Close)$", re.I))
                 if close.count() and close.first.is_visible():
                     close.first.click(timeout=1500)
+                stage = "indlæsning af offentlige opslag"
                 page.locator('[role="article"][aria-posinset]').first.wait_for(timeout=8000)
+                stage = "læsning af offentlige opslag"
                 items = {}
                 limit = min(10, config["facebook_max_posts"])
                 for step in range(4):
@@ -360,8 +364,9 @@ def collect_facebook(config):
                 return facebook_leads(list(items.values())[:limit], config, datetime.now(ZONE))
             finally:
                 browser.close()
-    except (PlaywrightError, ValueError, KeyError, TypeError):
-        print("Facebook kunne ikke læses offentligt; fortsætter med Handyhand.", file=sys.stderr)
+    except (PlaywrightError, ValueError, KeyError, TypeError) as exc:
+        print(f"Facebook kunne ikke læses offentligt ved {stage} ({type(exc).__name__}); "
+              "fortsætter med Handyhand.", file=sys.stderr)
         return []
 
 
