@@ -1,6 +1,8 @@
 {
   "max_cards": 30,
   "max_details": 8,
+  "facebook_group_url": "https://www.facebook.com/groups/haandvaerkertilbud/",
+  "facebook_max_posts": 10,
   "max_age_minutes": 1440,
   "max_distance_km": 50,
   "origin": [55.59060, 12.30179],

@@ -1,4 +1,4 @@
-"""Public Handyhand lead monitor; no customer contact or automated bids."""
+"""Public lead monitor; no customer contact or automated bids."""
 
 import argparse
 import hashlib
@@ -99,12 +99,20 @@ def is_small(text):
 
 def assess(lead, config):
     text = f"{lead.title} {lead.description}"
-    if (lead.status.strip().upper() != "ÅBEN" or not in_area(lead.location, config)
-            or lead.age_minutes is None or lead.age_minutes > config["max_age_minutes"]
-            or not KEYWORDS.search(text) or not is_small(text)):
+    facebook = lead.source_id.startswith("facebook:")
+    if (lead.age_minutes is None or lead.age_minutes > config["max_age_minutes"]
+            or not KEYWORDS.search(text)):
+        return None
+    if facebook:
+        if lead.location != "Ukendt":
+            estimate = location_estimate(lead.location, config)
+            if estimate is None or (estimate[0] is not None and estimate[0] > config["max_distance_km"]):
+                return None
+    elif lead.status.strip().upper() != "ÅBEN" or not in_area(lead.location, config) or not is_small(text):
         return None
     score = 45
-    reasons = ["maleropgave i søgeområdet", "lille omfang angivet"]
+    reasons = (["malerrelateret opslag", "lokation ukendt" if lead.location == "Ukendt" else "sted i søgeområdet"]
+               if facebook else ["maleropgave i søgeområdet", "lille omfang angivet"])
     if lead.age_minutes < 120:
         score += 25
         reasons.append("under 2 timer gammel")
@@ -130,7 +138,10 @@ def fingerprints(lead):
     source = f"source:{normalize(lead.source_id)}"
     location = locality(lead.location) or normalize(lead.location)
     content = f"content:{normalize(lead.title)}|{location}|{normalize(lead.description)}"
-    return {hashlib.sha256(value.encode("utf-8")).hexdigest() for value in (source, content)}
+    values = [source, content]
+    if len(normalize(lead.description)) >= 40 and lead.location != "Ukendt":
+        values.append(f"body:{location}|{normalize(lead.description)}")
+    return {hashlib.sha256(value.encode("utf-8")).hexdigest() for value in values}
 
 
 def redact(text):
@@ -150,7 +161,7 @@ def email_for(lead, assessment, config):
     msg.set_content(
         f"Titel: {redact(lead.title)}\n"
         f"Beskrivelse: {redact(lead.description)[:600] or 'Ukendt'}\n"
-        f"Sted: {redact(lead.location)} ({distance}; ikke køreafstand)\n"
+        f"Lokation: {redact(lead.location)} ({distance}; ikke køreafstand)\n"
         f"Budget: {lead.budget or 'Ukendt'}\n"
         f"Alder: {lead.age_minutes} minutter\n"
         f"Bud: {lead.bids if lead.bids is not None else 'Ukendt'}\n"
@@ -235,6 +246,123 @@ def process(leads, config, seen, dry_run, state_path, *, report_ids=False):
             # Suppress duplicates within a dry run without persisting the simulation.
             seen.update(ids)
     return counts
+
+
+def facebook_age(text, now):
+    text = " ".join(text.casefold().split())
+    relative = re.fullmatch(r"(\d+)\s*(min\.?|minutter?|t\.?|timer?|d\.?|dage?)(?:\s+siden)?", text)
+    if relative:
+        number, unit = relative.groups()
+        return int(number) * (1 if unit.startswith("min") else 60 if unit.startswith("t") else 1440)
+    months = ("januar", "februar", "marts", "april", "maj", "juni",
+              "juli", "august", "september", "oktober", "november", "december")
+    absolute = re.search(r"(\d{1,2})\.\s+(" + "|".join(months) +
+                         r")\s+(\d{4})\s+kl\.?\s*(\d{1,2})[.:](\d{2})", text)
+    if absolute:
+        day, month, year, hour, minute = absolute.groups()
+        posted = datetime(int(year), months.index(month) + 1, int(day), int(hour), int(minute), tzinfo=ZONE)
+        age = (now.timestamp() - posted.timestamp()) / 60
+        return int(age) if age >= 0 else None
+    return None
+
+
+def facebook_location(text, config):
+    matches = []
+    for place in sorted([*config["places"], "nordsjælland"], key=len, reverse=True):
+        for match in re.finditer(r"(?<!\w)" + re.escape(place) + r"(?!\w)", text, re.I):
+            if not any(match.start() < end and start < match.end() for start, end, _ in matches):
+                matches.append((match.start(), match.end(), place))
+    places = {name for _, _, name in matches}
+    for place in sorted(places):
+        estimate = location_estimate(place, config)
+        if estimate and estimate[0] is not None and estimate[0] > config["max_distance_km"]:
+            return place.capitalize()
+    return next(iter(places)).capitalize() if len(places) == 1 else "Ukendt"
+
+
+def facebook_leads(items, config, now):
+    leads = []
+    seen_ids = set()
+    for item in items:
+        url = urlparse(item["url"])
+        match = re.fullmatch(r"/groups/haandvaerkertilbud/posts/(\d+)/?", url.path)
+        if (url.scheme != "https" or url.netloc != "www.facebook.com" or not match
+                or item["shared"] or not item["body"]):
+            continue
+        post_id = match.group(1)
+        age = facebook_age(item["age"], now)
+        if post_id in seen_ids or age is None:
+            continue
+        seen_ids.add(post_id)
+        body = item["body"].strip()
+        if not KEYWORDS.search(body):
+            continue
+        budget = re.search(r"\bbudget\s*[:\-]?\s*(\d[\d.\s\u00a0]*\s*kr\.?)(?!\w)", body, re.I)
+        bids = re.search(r"\b(\d+)\s+bud\b", body, re.I)
+        leads.append(Lead("facebook:" + post_id, "Malerrelateret Facebook-opslag", body,
+                          facebook_location(body, config), budget.group(1).strip() if budget else "",
+                          age, int(bids.group(1)) if bids else None, "Ukendt",
+                          f"https://www.facebook.com/groups/haandvaerkertilbud/posts/{post_id}/"))
+    return leads
+
+
+def facebook_items(page, limit):
+    return page.evaluate("""limit => [...document.querySelectorAll('[role="article"][aria-posinset]')]
+      .filter(e => !e.parentElement.closest('[role="article"]'))
+      .slice(0, limit).map(e => {
+        const links = [...e.querySelectorAll('a[href]')].filter(a =>
+          a.closest('[role="article"]') === e &&
+          /^\\/groups\\/haandvaerkertilbud\\/posts\\/\\d+\\/?$/.test(a.pathname) &&
+          !new URL(a.href).searchParams.has('comment_id'));
+        const messages = [...e.querySelectorAll('[data-ad-rendering-role="story_message"]')]
+          .filter(x => x.closest('[role="article"]') === e);
+        const link = links[0];
+        const body = messages[0]?.innerText || '';
+        const header = body ? e.innerText.split(body, 1)[0] : '';
+        return {url: link?.href || '', age: link?.getAttribute('aria-label') || link?.innerText || '',
+          body, shared: messages.length !== 1 ||
+          /\\b(?:har delt|delte|shared)\\b/i.test(header)};
+      })""", limit)
+
+
+def collect_facebook(config):
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright
+
+    try:
+        if not in_window():
+            return []
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.route("**/*", lambda route: route.continue_() if in_window() else route.abort())
+                page.goto(config["facebook_group_url"], wait_until="domcontentloaded", timeout=20000)
+                close = page.get_by_role("button", name=re.compile(r"^(?:Luk|Close)$", re.I))
+                if close.count() and close.first.is_visible():
+                    close.first.click(timeout=1500)
+                page.locator('[role="article"][aria-posinset]').first.wait_for(timeout=8000)
+                items = {}
+                limit = min(10, config["facebook_max_posts"])
+                for step in range(4):
+                    if not in_window():
+                        break
+                    for item in facebook_items(page, limit):
+                        parsed = urlparse(item["url"])
+                        match = re.fullmatch(r"/groups/haandvaerkertilbud/posts/(\d+)/?", parsed.path)
+                        if match and parsed.scheme == "https" and parsed.netloc == "www.facebook.com":
+                            items.setdefault(match.group(1), item)
+                    if len(items) >= limit:
+                        break
+                    if step < 3:
+                        page.mouse.wheel(0, 1800)
+                        page.wait_for_timeout(700)
+                print(f"Facebook: {len(items)} synlige opslag undersøgt.")
+                return facebook_leads(list(items.values())[:limit], config, datetime.now(ZONE))
+            finally:
+                browser.close()
+    except (PlaywrightError, ValueError, KeyError, TypeError):
+        print("Facebook kunne ikke læses offentligt; fortsætter med Handyhand.", file=sys.stderr)
+        return []
 
 
 def apply_distance_filter(page):
@@ -387,7 +515,9 @@ def main():
     seen_path = ROOT / "seen.json"
     seen = load_seen(seen_path)
     dry_run = args.dry_run or os.environ.get("EMAILS_ENABLED", "").lower() != "true"
-    counts = process(collect(config), config, seen, dry_run, seen_path, report_ids=args.dry_run)
+    leads = collect(config)
+    leads.extend(collect_facebook(config))
+    counts = process(leads, config, seen, dry_run, seen_path, report_ids=args.dry_run)
     print(f"Dry-run: {dry_run}; detaljer undersøgt: {counts['examined']}; "
           f"egnede: {counts['eligible']}; dubletter: {counts['duplicates']}; sendt: {counts['sent']}.")
 

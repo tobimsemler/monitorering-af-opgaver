@@ -123,6 +123,7 @@ class LeadTests(unittest.TestCase):
                     patch.object(main, "in_window", return_value=True), \
                     patch.object(main, "load_seen", return_value=set()), \
                     patch.object(main, "collect", return_value=[]), \
+                    patch.object(main, "collect_facebook", return_value=[]), \
                     patch.object(main, "process", return_value=counts) as process:
                 main.main()
                 self.assertEqual(process.call_args.args[3], dry_run)
@@ -140,7 +141,7 @@ class LeadTests(unittest.TestCase):
     def test_email_fields_and_contact_redaction(self):
         item = lead(description="Kontakt 12 34 56 78 eller navn@example.dk. Lille væg.")
         message = main.email_for(item, main.assess(item, CONFIG), CONFIG).get_content()
-        for field in ("Titel:", "Beskrivelse:", "Sted:", "Budget:", "Alder:", "Bud:",
+        for field in ("Titel:", "Beskrivelse:", "Lokation:", "Budget:", "Alder:", "Bud:",
                       "Score: 100/100", "Link:"):
             self.assertIn(field, message)
         self.assertNotIn("12 34 56 78", message)

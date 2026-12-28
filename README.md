@@ -1,8 +1,9 @@
 # Opgavemonitorering
 
-En konservativ monitor for offentlige Handyhand-opgaver til Bugtens Maler. Den
-afgiver ikke bud og kontakter ikke kunder. Facebook-gruppen er ikke tilgængelig
-uden login og er derfor deaktiveret; DSY indsamles ikke.
+En monitor for offentlige Handyhand-opgaver og opslag i den offentlige
+Facebook-gruppe Håndværker Gruppen til Bugtens Maler. Den afgiver ikke bud og
+kontakter ikke kunder. Den tidligere undersøgte Facebook-gruppe er fortsat
+utilgængelig uden login; DSY indsamles ikke.
 
 ## Sådan virker den
 
@@ -15,7 +16,7 @@ og `seen.json` som en automatisk kørsel; `test-email` sender kun en testbesked
 og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 `EMAILS_ENABLED` udtrykkeligt sættes til `true`.
 
-Monitoren undersøger højst 30 kort og åbner højst otte detaljer efter
+På Handyhand undersøger monitoren højst 30 kort og åbner højst otte detaljer efter
 filtrering på titelrelevans, sted og alder. Kun opgaver,
 der udtrykkeligt er åbne, højst 24 timer gamle, matcher malerarbejde og har
 angivet et lille omfang, kvalificerer. Udtrykkeligt store opgaver fravælges;
@@ -34,20 +35,34 @@ medtaget, også hvor et bypunkt ligger mere end 50 km væk; den brede angivelse
 Ringsted indgår også. Afstanden og dens usikkerhed vises i e-mailen.
 
 De statiske stednavne og referencepunkter findes i `config.json` og dækker
-ikke alle lokaliteter: ukendte eller uafklarede steder udelades, selv om de
-kan ligge i området. Byen bruges også når opgaven har postnummer; postnummeret
+ikke alle lokaliteter: på Handyhand udelades ukendte eller uafklarede steder,
+selv om de kan ligge i området. Byen bruges også når opgaven har postnummer; postnummeret
 bruges ikke som præcis adresse. Punkterne bygger på
 [GeoNames' postnummeroversigt for Region Sjælland](https://www.geonames.org/postal-codes/DK/20/region-sjaelland.html),
 [Region Hovedstaden](https://www.geonames.org/postal-codes/DK/17/region-hovedstaden.html?page=3)
 og [København](https://www.geonames.org/2618425/copenhagen.html)
 © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Der foretages ingen ekstern geokodning under kørslen. Den offentlige kildes
+Der foretages ingen ekstern geokodning under kørslen. Handyhands
 søgefilter, de første 30 kort og grænsen på otte detaljer kan også medføre
 oversete opgaver; filterets egen afstandsberegning er ikke dokumenteret.
 
+Facebook undersøges uden login via gruppens offentlige side, med højst ti
+topniveauopslag i den rækkefølge siden viser dem. Den rækkefølge er ikke
+nødvendigvis kronologisk. Adgang, indlæsning og afkortet tekst kan begrænse
+antallet og medføre oversete opslag; ingen loginmur omgås. Hvis Facebook ikke
+kan læses, logges en advarsel, og Handyhand behandles stadig. Opslag med
+genkendelige malerord og kendt alder inden for samme tidsgrænse vurderes;
+delinger fravælges, hvor de kan identificeres. Et kendt sted mere end 50 km i
+luftlinje fra Greve fravælges. Ukendt eller tvetydig lokation medtages og
+markeres som ukendt; steder, der ikke findes i `config.json`, kan ikke
+afstandsvurderes. I modsætning til Handyhand kræver Facebook-opslag ikke en
+udtrykkelig status som åben eller en angivelse af lille omfang. Mailen indeholder
+det direkte opslaglink. Budget og bud medtages kun ved udtrykkelig angivelse;
+kommentarer er ikke bud.
+
 Opgaver med mere end tre bud er tilladt. Ukendt budantal forbliver ukendt;
 kommentarer tælles ikke som bud. Scoren er 45 point for en
-kvalificeret opgave, plus 25 for alder under to timer, 25 for højst tre
+kvalificeret opgave eller opslag, plus 25 for alder under to timer, 25 for højst tre
 udtrykkeligt angivne bud og 5 for et angivet, fortolkeligt budget. Budgettets
 størrelse påvirker ikke berettigelsen eller scoren, og der er ingen beløbsgrænse.
 Kun identitets- og normaliserede
