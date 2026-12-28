@@ -307,9 +307,9 @@ def facebook_leads(items, config, now):
 
 
 def facebook_items(page, limit):
-    return page.evaluate("""limit => [...document.querySelectorAll('[role="article"][aria-posinset]')]
+    return page.evaluate("""limit => [...document.querySelectorAll('[role="article"]')]
       .filter(e => !e.parentElement.closest('[role="article"]'))
-      .slice(0, limit).map(e => {
+      .map(e => {
         const links = [...e.querySelectorAll('a[href]')].filter(a =>
           a.closest('[role="article"]') === e &&
           /^\\/groups\\/haandvaerkertilbud\\/posts\\/\\d+\\/?$/.test(a.pathname) &&
@@ -322,7 +322,7 @@ def facebook_items(page, limit):
         return {url: link?.href || '', age: link?.getAttribute('aria-label') || link?.innerText || '',
           body, shared: messages.length !== 1 ||
           /\\b(?:har delt|delte|shared)\\b/i.test(header)};
-      })""", limit)
+      }).filter(item => item.url).slice(0, limit)""", limit)
 
 
 def collect_facebook(config):
@@ -343,7 +343,7 @@ def collect_facebook(config):
                 if close.count() and close.first.is_visible():
                     close.first.click(timeout=1500)
                 stage = "indlæsning af offentlige opslag"
-                page.locator('[role="article"][aria-posinset]').first.wait_for(timeout=8000)
+                page.locator('[role="article"] a[href*="/groups/haandvaerkertilbud/posts/"]').first.wait_for(timeout=8000)
                 stage = "læsning af offentlige opslag"
                 items = {}
                 limit = min(10, config["facebook_max_posts"])

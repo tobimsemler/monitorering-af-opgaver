@@ -50,7 +50,7 @@ class FacebookTests(unittest.TestCase):
           <div data-ad-rendering-role="story_message">En væg skal males</div>
           <div role="article"><div data-ad-rendering-role="story_message">Kommentar 99 bud</div></div>
         </div>
-        <div role="article" aria-posinset="2">
+        <div role="article">
           <h3>En person har delt et opslag</h3><a href="{URL.replace('123', '456')}" aria-label="2 t.">2 t.</a>
           <div data-ad-rendering-role="story_message">Maling af loft</div>
         </div>"""
