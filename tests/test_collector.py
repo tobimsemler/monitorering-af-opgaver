@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 import main
 
@@ -41,6 +41,16 @@ CONFIG = json.loads((main.ROOT / "config.json").read_text(encoding="utf-8"))
 
 
 class CollectorTests(unittest.TestCase):
+    def test_timeout_identifies_stage_without_exposing_source_text(self):
+        with patch("playwright.sync_api.sync_playwright") as start, \
+                patch.object(main, "in_window", return_value=True):
+            page = start.return_value.__enter__.return_value.chromium.launch.return_value.new_page.return_value
+            page.goto.side_effect = PlaywrightTimeoutError("private source text")
+            with self.assertRaises(main.CollectionError) as raised:
+                main.collect(CONFIG)
+        self.assertIn("åbning af opgavelisten", str(raised.exception))
+        self.assertNotIn("private source text", str(raised.exception))
+
     def test_public_ui_parsing_with_synthetic_pages(self):
         scenarios = [("2 bud", "3 bud", 3, True),
                      ("2 bud", "4 bud", 4, True),

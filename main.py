@@ -160,6 +160,10 @@ class SMTPConfigurationError(Exception):
     pass
 
 
+class CollectionError(Exception):
+    pass
+
+
 def deliver_email(msg):
     required = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TO")
     missing = [key for key in required if not os.environ.get(key)]
@@ -228,7 +232,7 @@ def process(leads, config, seen, dry_run, state_path):
 
 
 def collect(config):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     def gate(route):
         if in_window():
@@ -238,6 +242,7 @@ def collect(config):
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
+        stage = "åbning af opgavelisten"
         try:
             page = browser.new_page()
             page.route("**/*", gate)
@@ -245,6 +250,7 @@ def collect(config):
                 return []
             page.goto(LISTING, wait_until="domcontentloaded", timeout=45000)
             page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
+            stage = "valg af Greve i afstandsfilteret"
             decline = page.locator("#CybotCookiebotDialogBodyButtonDecline")
             if decline.is_visible():
                 decline.click()
@@ -257,8 +263,10 @@ def collect(config):
             slider.press("ArrowRight")
             if slider.get_attribute("aria-valuetext") != "75 km":
                 raise RuntimeError("Unexpected Handyhand distance filter")
+            stage = "anvendelse af afstandsfilteret"
             page.get_by_role("button", name=re.compile(r"^Vis .* opgaver$")).click()
             page.locator('button[data-section="location"]').filter(has_text="75 km fra Greve").wait_for()
+            stage = "indlæsning af filtrerede opgaver"
             page.wait_for_load_state("networkidle", timeout=30000)
             page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
             cards = page.locator("app-task-card")
@@ -293,6 +301,7 @@ def collect(config):
             for item in candidates[:config["max_details"]]:
                 if not in_window():
                     break
+                stage = "indlæsning af opgavedetaljer"
                 page.goto(item["url"], wait_until="domcontentloaded", timeout=45000)
                 page.locator(".task_status_bar .active").first.wait_for(timeout=30000)
                 if urlparse(page.url).path != urlparse(item["url"]).path:
@@ -318,6 +327,8 @@ def collect(config):
                                   detail["location"], item["budget"], parse_age(item["age"]),
                                   bids, detail["status"], item["url"]))
             return leads
+        except PlaywrightTimeoutError as exc:
+            raise CollectionError(f"Kilden svarede ikke ved {stage}.") from exc
         finally:
             browser.close()
 
@@ -347,7 +358,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except SMTPConfigurationError as exc:
+    except (SMTPConfigurationError, CollectionError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
     except Exception as exc:
