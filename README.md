@@ -103,7 +103,7 @@ og egnethed for undersøgte detaljer, men aldrig titler eller beskrivelser.
    `Europe/Copenhagen`, timerne 08–20 og minutterne 7, 22, 37 og 52 alle dage.
    Det giver 52 kald dagligt, inklusive sommertid.
 3. I jobbets avancerede HTTP-indstillinger vælges `POST` til
-   `https://api.github.com/repos/tobimsemler/opgave-monitorering/actions/workflows/monitor.yml/dispatches`.
+   `https://api.github.com/repos/tobimsemler/monitorering-af-opgaver/actions/workflows/monitor.yml/dispatches`.
    Tilføj headers `Accept: application/vnd.github+json`,
    `Content-Type: application/json` og `Authorization: Bearer <TOKEN>`,
    hvor `<TOKEN>` erstattes direkte i cron-job.org med tokenen. Body er
