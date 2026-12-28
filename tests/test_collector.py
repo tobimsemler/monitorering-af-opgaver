@@ -1,5 +1,7 @@
 import json
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import urlparse
 
@@ -9,7 +11,7 @@ import main
 
 
 CARD = """<app-task-card data-task-id="101">
-  <a class="task-item" href="/platform/opgaver/syntetisk/101">
+  <a class="task-item" href="https://handyhand.dk/platform/opgaver/syntetisk/101">
     <div class="title">Maling af en væg</div>
     <div><ui-icon name="location-05"></ui-icon><span>{location}</span></div>
     <span class="budget">1.500 kr.</span><span>{bids}</span>
@@ -34,6 +36,9 @@ document.querySelector('[role=slider]').addEventListener('keydown', e => {
 });
 document.querySelector('#apply').addEventListener('click', () => {
     document.querySelector('[data-section=location]').textContent = '75 km fra Greve';
+    const list = document.querySelector('.task_list');
+    list.replaceChildren(list.firstElementChild.cloneNode(true));
+    __PENDING_REQUEST__
 });
 </script>
 """
@@ -61,7 +66,33 @@ class CollectorTests(unittest.TestCase):
                 self.check_pages(listing_bids, detail_bids, expected_bids, eligible, "Greve")
         self.check_pages("4 bud", "5 bud", 5, True, "Ringsted")
 
-    def check_pages(self, listing_bids, detail_bids, expected_bids, eligible, location):
+    def test_collection_does_not_wait_for_unrelated_background_request(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        class PendingRequest(BaseHTTPRequestHandler):
+            def do_GET(self):
+                started.set()
+                release.wait(15)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), PendingRequest)
+        server.daemon_threads = True
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            self.check_pages("2 bud", "3 bud", 3, True, "Greve",
+                             f"http://127.0.0.1:{server.server_port}/pending")
+            self.assertTrue(started.wait(3))
+        finally:
+            release.set()
+            server.shutdown()
+            server.server_close()
+            worker.join()
+
+    def check_pages(self, listing_bids, detail_bids, expected_bids, eligible, location, pending_url=None):
         requests = []
         with sync_playwright() as playwright:
             real_browser = playwright.chromium.launch(headless=True)
@@ -72,10 +103,17 @@ class CollectorTests(unittest.TestCase):
                     self.page.route("**/*", self.handle)
 
                 def handle(self, route):
+                    if urlparse(route.request.url).path == "/pending":
+                        route.continue_()
+                        return
                     path = urlparse(route.request.url).path
                     requests.append(path)
+                    pending = f"fetch('{pending_url}').catch(() => {{}});" if pending_url else ""
                     route.fulfill(status=200, content_type="text/html; charset=utf-8",
-                                  body=(FILTER + CARD.format(bids=listing_bids, location=location)
+                                  body=(FILTER.replace("__PENDING_REQUEST__", pending) +
+                                        '<app-task-list><div class="task_list">' +
+                                        CARD.format(bids=listing_bids, location=location) +
+                                        '</div></app-task-list>'
                                         if path == "/platform/opgaver"
                                         else DETAIL.format(location=location) +
                                         CARD.format(bids=detail_bids, location=location)))
@@ -106,8 +144,10 @@ class CollectorTests(unittest.TestCase):
                 def __exit__(self, *args):
                     return False
 
+            listing = pending_url.replace("/pending", "/platform/opgaver") if pending_url else main.LISTING
             with patch("playwright.sync_api.sync_playwright", return_value=Context()), \
-                    patch.object(main, "in_window", return_value=True):
+                    patch.object(main, "in_window", return_value=True), \
+                    patch.object(main, "LISTING", listing):
                 leads = main.collect(CONFIG)
             self.assertEqual(requests, ["/platform/opgaver", "/platform/opgaver/syntetisk/101"])
             self.assertEqual(len(leads), 1)

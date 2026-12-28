@@ -263,11 +263,26 @@ def collect(config):
             slider.press("ArrowRight")
             if slider.get_attribute("aria-valuetext") != "75 km":
                 raise RuntimeError("Unexpected Handyhand distance filter")
+            page.evaluate("""() => {
+                const list = document.querySelector('app-task-list');
+                if (!list) throw new Error('Task list unavailable');
+                window.__leadMonitorListUpdated = false;
+                window.__leadMonitorObserver = new MutationObserver(records => {
+                    if (records.some(record => record.target instanceof Element
+                        && record.target.classList.contains('task_list')
+                        && [...record.addedNodes].some(node => node instanceof Element
+                            && node.matches('app-task-card')))) {
+                        window.__leadMonitorListUpdated = true;
+                    }
+                });
+                window.__leadMonitorObserver.observe(list, {childList: true, subtree: true});
+            }""")
             stage = "anvendelse af afstandsfilteret"
             page.get_by_role("button", name=re.compile(r"^Vis .* opgaver$")).click()
             page.locator('button[data-section="location"]').filter(has_text="75 km fra Greve").wait_for()
             stage = "indlæsning af filtrerede opgaver"
-            page.wait_for_load_state("networkidle", timeout=30000)
+            page.wait_for_function("() => window.__leadMonitorListUpdated === true", timeout=30000)
+            page.evaluate("() => window.__leadMonitorObserver.disconnect()")
             page.locator("app-task-card a.task-item").first.wait_for(timeout=30000)
             cards = page.locator("app-task-card")
             count = min(cards.count(), config["max_cards"])
