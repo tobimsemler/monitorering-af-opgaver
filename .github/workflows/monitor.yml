@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   monitor:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       EMAILS_ENABLED: ${{ vars.EMAILS_ENABLED }}
@@ -35,7 +35,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+        if: github.event_name != 'workflow_dispatch' || !inputs.test_email
       - run: python -m playwright install --with-deps chromium
+        if: github.event_name != 'workflow_dispatch' || !inputs.test_email
       - name: Send test email
         if: github.event_name == 'workflow_dispatch' && inputs.test_email
         run: python main.py --test-email
