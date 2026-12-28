@@ -21,13 +21,15 @@ ROOT = Path(__file__).resolve().parent
 LISTING = "https://handyhand.dk/platform/opgaver"
 ZONE = ZoneInfo("Europe/Copenhagen")
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+# "-maling" and "maler<job>" may be part of a compound; the verb forms only take known
+# prefixes, so that e.g. "normale" and "maleri" do not match.
 KEYWORDS = re.compile(
-    r"\b(?:mal(?:ing(?:en)?|er(?:arbejde|opgave)?|es|e)|(?:fuld)?spart(?:el|le|ling)|"
-    r"tapet(?:et|sering|sere)?|filt(?:en|ning)?|væv(?:et)?)\b", re.I
+    r"\b(?:\w*maling(?:en|er|erne)?|\w*maler(?:arbejde|opgave|firma|hjælp|mester|svend)\w*|"
+    r"(?:om|op|over|sprøjte)?(?:male(?:s|t|de)?|maler(?:en|e|ne)?)|"
+    r"(?:fuld)?spart(?:el|le|ling)|tapet(?:et|sering|sere)?|filt(?:en|ning)?|væv(?:et)?)\b", re.I
 )
 SURFACES = re.compile(r"\b(?:vægge?(?:ne|n)?|loft(?:et|er|erne)?)\b", re.I)
 LARGE = re.compile(r"\b(hele (?:huset|ejendommen|lejligheden)|totalrenovering|facade|nybyggeri|større projekt)\b", re.I)
-SMALL = re.compile(r"\b(lille|mindre|enkelt(?:e)?|en væg|et rum|ét rum|et loft|en dør|en karm)\b", re.I)
 
 
 @dataclass
@@ -93,10 +95,6 @@ def in_area(location, config):
     return estimate is not None and (estimate[1] or estimate[0] <= config["max_distance_km"])
 
 
-def is_small(text):
-    return not LARGE.search(text) and bool(SMALL.search(text))
-
-
 def assess(lead, config):
     text = f"{lead.title} {lead.description}"
     facebook = lead.source_id.startswith("facebook:")
@@ -108,11 +106,11 @@ def assess(lead, config):
             estimate = location_estimate(lead.location, config)
             if estimate is None or (estimate[0] is not None and estimate[0] > config["max_distance_km"]):
                 return None
-    elif lead.status.strip().upper() != "ÅBEN" or not in_area(lead.location, config) or not is_small(text):
+    elif lead.status.strip().upper() != "ÅBEN" or not in_area(lead.location, config) or LARGE.search(text):
         return None
     score = 45
     reasons = (["malerrelateret opslag", "lokation ukendt" if lead.location == "Ukendt" else "sted i søgeområdet"]
-               if facebook else ["maleropgave i søgeområdet", "lille omfang angivet"])
+               if facebook else ["maleropgave i søgeområdet"])
     if lead.age_minutes < 120:
         score += 25
         reasons.append("under 2 timer gammel")

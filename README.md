@@ -17,11 +17,10 @@ og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 
 På Handyhand undersøger monitoren højst 30 kort og åbner højst otte detaljer efter
 filtrering på titelrelevans, sted og alder. Kun opgaver,
-der udtrykkeligt er åbne, højst 24 timer gamle, matcher malerarbejde og har
-angivet et lille omfang, kvalificerer. Udtrykkeligt store opgaver fravælges;
-der er ingen fast grænse for kvadratmeter. Ord som "lille" og "en væg" er
-kun grove signaler for en enmandsvirksomhed og garanterer ikke, at opgaven
-faktisk er lille. Opgaver med uklart omfang kan blive overset.
+der udtrykkeligt er åbne, højst 24 timer gamle og matcher malerarbejde (også
+sammensatte ord som "sprøjtemaling" og "maleropgave"), kvalificerer. Kun
+udtrykkeligt store opgaver (fx "hele huset", "facade" og "totalrenovering")
+fravælges; der er ingen fast grænse for kvadratmeter, så vurder selv omfanget.
 
 Monitoren bruger Handyhands offentlige filter på 75 km fra Greve som et bredt
 første søgefelt, ikke som bevis for en bestemt afstand. Hvis filteret ikke kan
@@ -57,7 +56,7 @@ delinger fravælges, hvor de kan identificeres. Et kendt sted mere end 50 km i
 luftlinje fra Greve fravælges. Ukendt eller tvetydig lokation medtages og
 markeres som ukendt; steder, der ikke findes i `config.json`, kan ikke
 afstandsvurderes. I modsætning til Handyhand kræver Facebook-opslag ikke en
-udtrykkelig status som åben eller en angivelse af lille omfang. Mailen indeholder
+udtrykkelig status som åben, og store opgaver fravælges ikke. Mailen indeholder
 det direkte opslaglink. Budget og bud medtages kun ved udtrykkelig angivelse;
 kommentarer er ikke bud.
 

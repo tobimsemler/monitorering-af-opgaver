@@ -77,13 +77,23 @@ class LeadTests(unittest.TestCase):
 
     def test_scope_and_area(self):
         self.assertEqual(main.assess(lead(), CONFIG)[0], 100)
-        for changes in ({"title": "Maling", "description": "Opgave på 15 m²"},
-                        {"title": "Maling", "description": "Opgave med ukendt omfang"},
-                        {"title": "Maling af hele huset"}):
-            self.assertIsNone(main.assess(lead(**changes), CONFIG))
+        self.assertIsNone(main.assess(lead(title="Maling af hele huset"), CONFIG))
         self.assertEqual(main.assess(lead(budget="12.000 kr."), CONFIG)[0], 100)
         self.assertEqual(main.assess(lead(budget="Ukendt"), CONFIG)[0], 95)
         self.assertIsNotNone(main.assess(lead(description="En lille væg på 51 m²."), CONFIG))
+
+    def test_compound_painting_words_without_small_words(self):
+        for title in ("Færdiggøring af maleropgave ved trappeopgang i villa",
+                      "Sprøjtemaling af køkkenlåger", "Vægmaling i stue", "Loftmaling",
+                      "Træmaling", "Malerarbejde", "Malerfirma søges", "Ommaling", "Bundmaling",
+                      "Vinduer skal overmales"):
+            with self.subTest(title=title):
+                item = lead(title=title, description="Opgang i ejendom.", location="København")
+                self.assertIsNotNone(main.assess(item, CONFIG))
+        for title in ("Flytning af lampeudtag i loftet", "Tømning af loft", "Opsætning af smalle hylder",
+                      "Normale hylder", "Ophængning af maleri", "Ophængning af malerier"):
+            with self.subTest(title=title):
+                self.assertIsNone(main.assess(lead(title=title, description="Hjælp søges."), CONFIG))
 
     def test_dedupe_across_sources_and_dry_run_never_sends_or_saves(self):
         duplicate = lead(source_id="facebook:123", location="Greve",
