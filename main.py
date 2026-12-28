@@ -521,7 +521,8 @@ def main():
     seen = load_seen(seen_path)
     dry_run = args.dry_run or os.environ.get("EMAILS_ENABLED", "").lower() != "true"
     leads = collect(config)
-    leads.extend(collect_facebook(config))
+    if config["facebook_enabled"]:
+        leads.extend(collect_facebook(config))
     counts = process(leads, config, seen, dry_run, seen_path, report_ids=args.dry_run)
     print(f"Dry-run: {dry_run}; detaljer undersøgt: {counts['examined']}; "
           f"egnede: {counts['eligible']}; dubletter: {counts['duplicates']}; sendt: {counts['sent']}.")

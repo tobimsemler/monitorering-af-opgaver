@@ -138,6 +138,18 @@ class LeadTests(unittest.TestCase):
                     main.process([lead(), other], CONFIG, set(), False, path)
             self.assertEqual(main.load_seen(path), main.fingerprints(lead()))
 
+    def test_disabled_facebook_never_collects(self):
+        counts = {"examined": 0, "eligible": 0, "duplicates": 0, "sent": 0}
+        with patch("sys.argv", ["main.py", "--dry-run"]), \
+                patch.object(main, "in_window", return_value=True), \
+                patch.object(main, "load_seen", return_value=set()), \
+                patch.object(main, "collect", return_value=[]), \
+                patch.object(main, "collect_facebook") as facebook, \
+                patch.object(main, "process", return_value=counts):
+            main.main()
+        self.assertFalse(CONFIG["facebook_enabled"])
+        facebook.assert_not_called()
+
     def test_email_fields_and_contact_redaction(self):
         item = lead(description="Kontakt 12 34 56 78 eller navn@example.dk. Lille væg.")
         message = main.email_for(item, main.assess(item, CONFIG), CONFIG).get_content()

@@ -1,9 +1,8 @@
 # Opgavemonitorering
 
-En monitor for offentlige Handyhand-opgaver og opslag i den offentlige
-Facebook-gruppe Håndværker Gruppen til Bugtens Maler. Den afgiver ikke bud og
-kontakter ikke kunder. Den tidligere undersøgte Facebook-gruppe er fortsat
-utilgængelig uden login; DSY indsamles ikke.
+En monitor for offentlige Handyhand-opgaver til Bugtens Maler. Den afgiver
+ikke bud og kontakter ikke kunder. Facebook-kilden er deaktiveret; DSY
+indsamles ikke.
 
 ## Sådan virker den
 
@@ -46,7 +45,9 @@ Der foretages ingen ekstern geokodning under kørslen. Handyhands
 søgefilter, de første 30 kort og grænsen på otte detaljer kan også medføre
 oversete opgaver; filterets egen afstandsberegning er ikke dokumenteret.
 
-Facebook undersøges uden login via gruppens offentlige side, med højst ti
+Facebook-koden er bevaret, men `facebook_enabled` er `false`, fordi GitHub-runneren
+ikke kunne indlæse offentlige opslag. Når den er aktiveret, undersøges Facebook
+uden login via gruppens offentlige side, med højst ti
 topniveauopslag i den rækkefølge siden viser dem. Den rækkefølge er ikke
 nødvendigvis kronologisk. Adgang, indlæsning og afkortet tekst kan begrænse
 antallet og medføre oversete opslag; ingen loginmur omgås. Hvis Facebook ikke
