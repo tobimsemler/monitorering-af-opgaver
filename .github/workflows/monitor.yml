@@ -23,7 +23,7 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 6
     env:
       EMAILS_ENABLED: ${{ vars.EMAILS_ENABLED }}
       SMTP_HOST: ${{ secrets.SMTP_HOST }}
@@ -56,10 +56,17 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('requirements.txt') }}
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install chromium
         if: inputs.mode != 'test-email' && steps.browsers.outputs.cache-hit != 'true'
-      - run: python -m playwright install-deps chromium
-        if: inputs.mode != 'test-email' && steps.browsers.outputs.cache-hit == 'true'
+        timeout-minutes: 3
+      # The runner image already has Chromium's libraries; apt is slow and has hung, so only use it if launch fails.
+      - name: Check that Chromium starts
+        if: inputs.mode != 'test-email'
+        timeout-minutes: 3
+        run: |
+          check='from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: p.chromium.launch().close()'
+          python -c "$check" || { python -m playwright install-deps chromium && python -c "$check"; }
       - name: Send test email
         if: inputs.mode == 'test-email'
         run: python main.py --test-email
