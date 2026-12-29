@@ -408,14 +408,18 @@ def load_more(page, limit):
 
     cards = page.locator("app-task-card")
     button = page.get_by_role("button", name="Indlæs flere opgaver")
-    while 0 < (count := cards.count()) < limit and button.count() and in_window():
+    failures = 0
+    while 0 < (count := cards.count()) < limit and button.count() and failures < 4 and in_window():
         try:
             # The cookie banner covers the button; dispatching avoids having to give consent.
             button.first.dispatch_event("click", timeout=5000)
-            cards.nth(count).wait_for(state="attached", timeout=10000)
+            # A click before the page has hydrated is ignored, so retry.
+            cards.nth(count).wait_for(state="attached", timeout=5000)
         except PlaywrightError:
-            print("Flere opgavekort kunne ikke indlæses; fortsætter med de viste.", file=sys.stderr)
-            break
+            failures += 1
+    if failures == 4:
+        print("Flere opgavekort kunne ikke indlæses; fortsætter med de viste.", file=sys.stderr)
+    print(f"Opgavekort indlæst: {cards.count()}.")
 
 
 def collect(config):
