@@ -15,7 +15,8 @@ og `seen.json` som en automatisk kørsel; `test-email` sender kun en testbesked
 og henter ingen opgaver. Automatisk e-mail er slået fra, indtil variablen
 `EMAILS_ENABLED` udtrykkeligt sættes til `true`.
 
-På Handyhand undersøger monitoren højst 30 kort og åbner højst otte detaljer efter
+På Handyhand undersøger monitoren højst 90 kort (den henter flere via "Indlæs
+flere opgaver", så opgaver fra natten kommer med) og åbner højst otte detaljer efter
 filtrering på titelrelevans, sted og alder. Kun opgaver,
 der udtrykkeligt er åbne, højst 24 timer gamle og matcher malerarbejde (også
 sammensatte ord som "sprøjtemaling" og "maleropgave"), kvalificerer. Kun
@@ -41,7 +42,7 @@ bruges ikke som præcis adresse. Punkterne bygger på
 og [København](https://www.geonames.org/2618425/copenhagen.html)
 © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Der foretages ingen ekstern geokodning under kørslen. Handyhands
-søgefilter, de første 30 kort og grænsen på otte detaljer kan også medføre
+søgefilter, de første 90 kort og grænsen på otte detaljer kan også medføre
 oversete opgaver; filterets egen afstandsberegning er ikke dokumenteret.
 
 Facebook-koden er bevaret, men `facebook_enabled` er `false`, fordi GitHub-runneren

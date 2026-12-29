@@ -92,6 +92,22 @@ class CollectorTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
+    def test_load_more_reaches_older_cards_behind_an_overlay(self):
+        html = """<app-task-card>1</app-task-card>
+          <button onclick="document.body.appendChild(document.createElement('app-task-card'))">
+            Indlæs flere opgaver</button>
+          <div style="position:fixed;inset:0">cookie</div>"""
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.set_content(html)
+                with patch.object(main, "in_window", return_value=True):
+                    main.load_more(page, 3)
+                self.assertEqual(page.locator("app-task-card").count(), 3)
+            finally:
+                browser.close()
+
     def test_filter_failure_still_opens_relevant_tenth_card(self):
         self.check_pages("6 bud", "6 bud", 6, True, "København", filter_fails=True)
 

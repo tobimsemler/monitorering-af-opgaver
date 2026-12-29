@@ -403,6 +403,21 @@ def apply_distance_filter(page):
     page.evaluate("() => window.__leadMonitorObserver.disconnect()")
 
 
+def load_more(page, limit):
+    from playwright.sync_api import Error as PlaywrightError
+
+    cards = page.locator("app-task-card")
+    button = page.get_by_role("button", name="Indlæs flere opgaver")
+    while 0 < (count := cards.count()) < limit and button.count() and in_window():
+        try:
+            # The cookie banner covers the button; dispatching avoids having to give consent.
+            button.first.dispatch_event("click", timeout=5000)
+            cards.nth(count).wait_for(state="attached", timeout=10000)
+        except PlaywrightError:
+            print("Flere opgavekort kunne ikke indlæses; fortsætter med de viste.", file=sys.stderr)
+            break
+
+
 def collect(config):
     from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
@@ -436,6 +451,7 @@ def collect(config):
                     return []
                 stage = "åbning af den offentlige standardliste"
                 page = open_listing(browser)
+            load_more(page, config["max_cards"])
             cards = page.locator("app-task-card")
             count = min(cards.count(), config["max_cards"])
             if not count:
